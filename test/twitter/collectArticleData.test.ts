@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { collectArticleData } from '../../src/platforms/twitter/collectors/articleCollector';
 import { extractTweetTextContent } from '../../src/platforms/twitter/utils';
+import { normalizeTranslatedLineBreaks } from '../../src/shared/utils';
 import type { ArticleData } from '../../src/shared/copy/types';
 
 interface TwitterCase {
@@ -86,5 +87,21 @@ describe('extractTweetTextContent links', () => {
     const element = document.createElement('div');
     element.innerHTML = '<a href="/hashtag/test">#test</a> <span>内容</span>';
     expect(extractTweetTextContent(element)).toBe('#test 内容');
+  });
+});
+
+describe('normalizeTranslatedLineBreaks', () => {
+  it('restores single blank lines when translation adds extra blank lines', () => {
+    const source = 'line1\n\nline2\nline3\n\nline4';
+    const translated = '译文1\n\n\n译文2\n译文3\n\n\n译文4';
+    expect(normalizeTranslatedLineBreaks(source, translated)).toBe(
+      '译文1\n\n译文2\n译文3\n\n译文4',
+    );
+  });
+
+  it('removes extra blank lines when the source has only single line breaks', () => {
+    const source = 'line1\nline2';
+    const translated = '译文1\n\n译文2';
+    expect(normalizeTranslatedLineBreaks(source, translated)).toBe('译文1\n译文2');
   });
 });

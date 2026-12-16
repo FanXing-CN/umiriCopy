@@ -1,5 +1,8 @@
 import type { LLMProvider, LLMProtocol } from '../../options/types';
-import { BATCH_TRANSLATION_SYSTEM_MESSAGE } from '../constants';
+import {
+  BATCH_TRANSLATION_SYSTEM_MESSAGE,
+  TRANSLATION_FORMAT_SYSTEM_MESSAGE,
+} from '../constants';
 import { requestLLM } from '../llm';
 import { TRANSLATION_JSON_SCHEMA } from '../llm/schemas';
 
@@ -85,6 +88,60 @@ function parseTranslationList(raw: unknown, expectedLength: number): string[] {
   return list;
 }
 
+function countMaxBlankLines(lines: string[]): number {
+  let maxBlankLines = 0;
+  let currentBlankLines = 0;
+  for (const line of lines) {
+    if (line.trim() === '') {
+      currentBlankLines++;
+      maxBlankLines = Math.max(maxBlankLines, currentBlankLines);
+    } else {
+      currentBlankLines = 0;
+    }
+  }
+  return maxBlankLines;
+}
+
+function limitBlankLines(lines: string[], maxBlankLines: number): string {
+  const result: string[] = [];
+  let currentBlankLines = 0;
+  for (const line of lines) {
+    if (line.trim() === '') {
+      if (currentBlankLines < maxBlankLines) {
+        result.push('');
+      }
+      currentBlankLines++;
+    } else {
+      currentBlankLines = 0;
+      result.push(line);
+    }
+  }
+  return result.join('\n');
+}
+
+/**
+ * Restore the original line-break and blank-line structure after translation.
+ */
+export function normalizeTranslatedLineBreaks(original: string, translated: string): string {
+  if (!original || !translated) return translated;
+
+  const source = original.replace(/\r\n?/g, '\n');
+  const target = translated.replace(/\r\n?/g, '\n');
+  const sourceLines = source.split('\n');
+  const targetLines = target.split('\n');
+  const sourceContentLines = sourceLines.filter((line) => line.trim() !== '');
+  const targetContentLines = targetLines.filter((line) => line.trim() !== '');
+
+  if (sourceContentLines.length > 0 && sourceContentLines.length === targetContentLines.length) {
+    let contentIndex = 0;
+    return sourceLines
+      .map((line) => (line.trim() === '' ? '' : targetContentLines[contentIndex++]))
+      .join('\n');
+  }
+
+  return limitBlankLines(targetLines, countMaxBlankLines(sourceLines));
+}
+
 async function translateWithConcurrency(
   contents: string[],
   options: TranslationOptions,
@@ -118,13 +175,17 @@ export async function translateTextContents(
       [
         { role: 'system', content: options.systemMessage },
         { role: 'system', content: BATCH_TRANSLATION_SYSTEM_MESSAGE },
+        { role: 'system', content: TRANSLATION_FORMAT_SYSTEM_MESSAGE },
         { role: 'user', content: JSON.stringify(contents) },
       ],
       options,
       { response_format: { type: 'json_object' }, jsonSchema: TRANSLATION_JSON_SCHEMA },
     );
     try {
-      return parseTranslationList(getResponseContent(data), contents.length);
+      const translated = parseTranslationList(getResponseContent(data), contents.length);
+      return translated.map((item, index) =>
+        normalizeTranslatedLineBreaks(contents[index], item),
+      );
     } catch (err) {
       throw new Error(
         `LLM 结构化输出解析失败: ${err instanceof Error ? err.message : String(err)}`,
@@ -136,12 +197,16 @@ export async function translateTextContents(
     [
       { role: 'system', content: options.systemMessage },
       { role: 'system', content: options.jsonSystemMessage },
+      { role: 'system', content: TRANSLATION_FORMAT_SYSTEM_MESSAGE },
       { role: 'user', content: JSON.stringify(contents) },
     ],
     options,
   );
   try {
-    return parseTranslationList(getResponseContent(data), contents.length);
+    const translated = parseTranslationList(getResponseContent(data), contents.length);
+    return translated.map((item, index) =>
+      normalizeTranslatedLineBreaks(contents[index], item),
+    );
   } catch (err) {
     throw new Error(`LLM 返回 JSON 格式错误: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -155,11 +220,12 @@ export async function getOpenAITranslation(
   const data = await requestChatCompletion(
     [
       { role: 'system', content: options.systemMessage },
+      { role: 'system', content: TRANSLATION_FORMAT_SYSTEM_MESSAGE },
       { role: 'user', content: text },
     ],
     options,
   );
-  return getResponseContent(data);
+  return normalizeTranslatedLineBreaks(text, getResponseContent(data));
 }
 
 export async function translateTextItems(

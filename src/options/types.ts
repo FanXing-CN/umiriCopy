@@ -84,7 +84,7 @@ export const DEFAULT_PLATFORM_CONFIGS: PlatformConfigs = {
 };
 
 export const DEFAULT_SYSTEM_MESSAGE =
-  '将提供的推特内容翻译为中文，只翻译原文，不要加入任何的注释和说明，保留原文的emoji、hashtag与特殊字符';
+  '将提供的推特内容翻译为中文，只翻译原文，不要加入任何的注释和说明，保留原文的emoji、hashtag与特殊字符，严格保留原文的换行和空行格式，不要额外添加或删除换行';
 
 export const createDefaultProvider = (): ProviderConfig => ({
   id: Date.now().toString() + Math.random().toString(36).substr(2, 9),
