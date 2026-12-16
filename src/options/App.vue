@@ -110,7 +110,7 @@ const exportConfig = () => {
   try {
     const manifest = chrome.runtime.getManifest();
     const exportData: ExportedOptionsData = {
-      version: manifest?.version || '0.1.6',
+      version: manifest?.version || '0.1.7',
       exportedAt: new Date().toISOString(),
       data: JSON.parse(JSON.stringify(options.value)),
     };
