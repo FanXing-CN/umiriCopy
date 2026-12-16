@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { collectArticleData } from '../../src/platforms/twitter/collectors/articleCollector';
+import { extractTweetTextContent } from '../../src/platforms/twitter/utils';
 import type { ArticleData } from '../../src/shared/copy/types';
 
 interface TwitterCase {
@@ -71,4 +72,19 @@ describe('collectArticleData with captured Twitter articles', () => {
       await expect(collectArticleData(article!, options)).resolves.toEqual(testCase.articleData);
     });
   }
+});
+
+describe('extractTweetTextContent links', () => {
+  it('uses full href for nested external links', () => {
+    const element = document.createElement('div');
+    element.innerHTML =
+      '<span>详情请见→<a href="https://t.co/abc123"><span>lovelive-anime.jp/news/01_6920.h...</span></a></span>';
+    expect(extractTweetTextContent(element)).toBe('详情请见→https://t.co/abc123');
+  });
+
+  it('keeps text for internal links', () => {
+    const element = document.createElement('div');
+    element.innerHTML = '<a href="/hashtag/test">#test</a> <span>内容</span>';
+    expect(extractTweetTextContent(element)).toBe('#test 内容');
+  });
 });

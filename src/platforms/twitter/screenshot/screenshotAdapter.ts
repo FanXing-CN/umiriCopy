@@ -1,6 +1,44 @@
 import { waitATick } from '../../../shared/utils';
 import { captureAndMergeScreenshots } from '../../../shared/copy/screenshot';
 
+function inlineSvgUseElements(articles: HTMLElement[]): () => void {
+  const replacements: Array<{ group: SVGGElement; use: SVGUseElement }> = [];
+  const svgNamespace = 'http://www.w3.org/2000/svg';
+  const xlinkNamespace = 'http://www.w3.org/1999/xlink';
+
+  for (const article of articles) {
+    for (const use of Array.from(article.querySelectorAll('use'))) {
+      const href =
+        use.getAttribute('href') ??
+        use.getAttribute('xlink:href') ??
+        use.getAttributeNS(xlinkNamespace, 'href');
+      if (!href || !href.startsWith('#')) continue;
+
+      const definition = document.getElementById(href.slice(1));
+      const parent = use.parentNode;
+      if (!definition || !parent) continue;
+
+      const group = document.createElementNS(svgNamespace, 'g');
+      for (const attribute of Array.from(use.attributes)) {
+        if (attribute.name === 'href' || attribute.name === 'xlink:href') continue;
+        group.setAttribute(attribute.name, attribute.value);
+      }
+      for (const child of Array.from(definition.childNodes)) {
+        group.appendChild(child.cloneNode(true));
+      }
+
+      parent.replaceChild(group, use);
+      replacements.push({ group, use });
+    }
+  }
+
+  return () => {
+    for (const { group, use } of replacements.reverse()) {
+      group.parentNode?.replaceChild(use, group);
+    }
+  };
+}
+
 async function addVideoPosterOverlays(articles: HTMLElement[]) {
   const overlays: HTMLDivElement[] = [];
   for (const article of articles)
@@ -28,5 +66,14 @@ async function addVideoPosterOverlays(articles: HTMLElement[]) {
 }
 
 export function captureTwitterScreenshots(articles: HTMLElement[]): Promise<string> {
-  return captureAndMergeScreenshots(articles, { before: () => addVideoPosterOverlays(articles) });
+  return captureAndMergeScreenshots(articles, {
+    before: async () => {
+      const restoreSvgUseElements = inlineSvgUseElements(articles);
+      const removeOverlays = await addVideoPosterOverlays(articles);
+      return async () => {
+        await removeOverlays();
+        restoreSvgUseElements();
+      };
+    },
+  });
 }

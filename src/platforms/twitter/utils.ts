@@ -71,23 +71,40 @@ function findOwnStatusLink(article: HTMLElement): HTMLAnchorElement | null {
   return fallback;
 }
 
+function normalizeExternalLinkText(anchor: HTMLAnchorElement): string | null {
+  const href = anchor.getAttribute('href')?.trim();
+  if (!href || href.startsWith('/') || href.startsWith('#')) return null;
+
+  const absoluteHref = /^https?:\/\//i.test(href) ? href : anchor.href;
+  return /^https?:\/\//i.test(absoluteHref) ? absoluteHref : null;
+}
+
+function extractNodeText(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return node.textContent ?? '';
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) return '';
+
+  const element = node as HTMLElement;
+  if (element.nodeName === 'BR') return '\n';
+  if (element.nodeName === 'IMG') return (element as HTMLImageElement).alt;
+  if (element.nodeName === 'A') {
+    const link = normalizeExternalLinkText(element as HTMLAnchorElement);
+    if (link) return link;
+    return element.textContent ?? '';
+  }
+
+  let text = '';
+  for (const child of Array.from(element.childNodes)) {
+    text += extractNodeText(child);
+  }
+  return text;
+}
+
 export function extractTweetTextContent(tweetTextElement: HTMLElement): string {
   let textContent = '';
   for (const node of Array.from(tweetTextElement.childNodes)) {
-    if (node.nodeType === Node.TEXT_NODE) {
-      textContent += node.textContent ?? '';
-      continue;
-    }
-    if (node.nodeType !== Node.ELEMENT_NODE) continue;
-
-    const element = node as HTMLElement;
-    if (element.nodeName === 'BR') {
-      textContent += '\n';
-    } else if (element.nodeName === 'IMG') {
-      textContent += (element as HTMLImageElement).alt;
-    } else {
-      textContent += element.textContent ?? '';
-    }
+    textContent += extractNodeText(node);
   }
   return textContent;
 }
