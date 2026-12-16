@@ -8,9 +8,10 @@ import FloatingCopyButton from "../../shared/components/FloatingCopyButton.vue";
 import ConfigBar from "../../shared/components/ConfigBar.vue";
 import { appState, refreshProvidersFromStorage } from "../../shared/store";
 import { usePlatformCopy } from "../../shared/composables/usePlatformCopy";
-import { platformState, configItems, updateConfig, observer } from "./platform";
+import { platformState, configItems, updateConfig, observer, loadPlatformConfig } from "./platform";
 import { copyTweet } from "./composables/useCopyTweet";
 import { handleDownloadVideo } from "./composables/videoHandler";
+import { getOwnArticleVideos } from "./utils";
 
 const { handleCancel, handleSubmit, handleUpdateItem } = usePlatformCopy({
   platformState,
@@ -31,6 +32,7 @@ const { handleCancel, handleSubmit, handleUpdateItem } = usePlatformCopy({
 
 const handleFloatingButtonClick = async () => {
   await refreshProvidersFromStorage();
+  await loadPlatformConfig();
   platformState.configBar.visible = true;
   appState.selectMode.active = true;
   observer.mountSelectorsToAllArticles();
@@ -42,10 +44,8 @@ const showDownloadVideo = computed(() => {
   }
   const selectedArticles = observer.getSelectedArticleElements();
   const article = selectedArticles[0];
-  const mediaContainer = article.querySelector("div[aria-labelledby]")?.children?.[0];
-  const hasVideo = mediaContainer?.querySelector("video") != null;
-  const isNotQuoted = mediaContainer?.querySelector("time") == null;
-  return hasVideo && isNotQuoted;
+  if (!article) return false;
+  return getOwnArticleVideos(article).length > 0;
 });
 </script>
 

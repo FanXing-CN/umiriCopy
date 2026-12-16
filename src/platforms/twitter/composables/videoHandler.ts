@@ -1,7 +1,8 @@
 import { waitATick } from "../../../shared/utils";
 import { downloadVideoWithProgress } from "../../../shared/utils";
-import { getTweetDetail, TweetMedia } from "./tweetService";
+import { extractTweetVideos } from "./tweetService";
 import { observer, platformState } from "../platform";
+import { getTweetTime, getTweetUserName } from "../utils";
 import {
   exitCopyState,
   showDownloadError,
@@ -58,15 +59,7 @@ async function setVideoSize(articleList: HTMLElement[]) {
   return { removeOverlay };
 }
 
-function extractVideoFilename(url: string): string {
-  const urlWithoutQuery = url.split("?")[0];
-  const parts = urlWithoutQuery.split("/");
-  const filename = parts[parts.length - 1];
-  return filename || "video.mp4";
-}
-
-function formatTweetDate(dateString: string): string {
-  const date = new Date(dateString);
+function formatTweetDate(date: Date): string {
   const year = date.getFullYear();
   const month = date.getMonth() + 1;
   const day = date.getDate();
@@ -82,37 +75,25 @@ export async function handleDownloadVideo(): Promise<void> {
     const selectedArticles = observer.getSelectedArticleElements();
     if (selectedArticles.length !== 1) return;
     const firstArticle = selectedArticles[0];
-    const link = firstArticle.querySelector('a[href*="/status/"]') as HTMLAnchorElement;
-    const match = link?.href.match(/\/status\/(\d+)/);
-    if (!match) return;
-    const tweetId = match[1];
 
     showLoadingWithText("正在获取推文信息...");
 
-    const detail = await getTweetDetail(tweetId);
-    if (!detail) {
-      throw new Error("获取推文信息失败");
-    }
-
-    const videos = detail.media.filter((m: TweetMedia) => m.type === "video" && m.videoUrl);
+    const videos = extractTweetVideos(firstArticle);
     if (videos.length === 0) {
       throw new Error("该推文没有视频");
     }
 
     const total = videos.length;
-    const screenName = detail.user.screenName;
-    const tweetDate = formatTweetDate(detail.createdAt);
+    const screenName = getTweetUserName(firstArticle).replace(/^@/, "") || "unknown";
+    const tweetDate = formatTweetDate(getTweetTime(firstArticle));
 
     for (let i = 0; i < total; i++) {
       const video = videos[i];
-      if (!video.videoUrl) continue;
-
-      const videoFilename = extractVideoFilename(video.videoUrl);
-      const filename = buildFilename(screenName, tweetDate, videoFilename);
+      const filename = buildFilename(screenName, tweetDate, video.filename);
       showLoadingWithText(`正在获取视频 ${i + 1}/${total}`);
 
       await downloadVideoWithProgress(
-        video.videoUrl,
+        video.url,
         filename,
         createProgressCallback(`正在获取视频 ${i + 1}/${total}`)
       );

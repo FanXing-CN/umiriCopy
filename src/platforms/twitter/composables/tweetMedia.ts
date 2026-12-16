@@ -2,7 +2,12 @@ import { appState } from "../../../shared/store";
 import { platformState } from "../platform";
 import { toPng } from "html-to-image";
 import { processImage, formatImageHtml, sleep } from "../../../shared/utils";
-import { getTweetName } from "../utils";
+import {
+  getTweetName,
+  getTweetPart,
+  isNewTwitterDom,
+  isOwnContentElement,
+} from "../utils";
 
 const ORIG_IMAGE_PARAM = "orig";
 
@@ -58,8 +63,39 @@ function getImgElementList(divList: HTMLElement[]): HTMLImageElement[] {
   return Array.from(extraElement.querySelectorAll("img"));
 }
 
-async function extractTweetImages(divList: HTMLElement[], tweetName: string, startIndex: number, totalCount: number): Promise<string[]> {
-  const imgElementList = getImgElementList(divList);
+function getNewDomMediaImages(article: HTMLElement): HTMLImageElement[] {
+  const attachments = getTweetPart(article, "-attachments") ?? article;
+  return Array.from(attachments.querySelectorAll("img")).filter((img) => {
+    // 排除引用推文中的图片/头像
+    if (!isOwnContentElement(img, article)) return false;
+
+    const src = img.currentSrc || img.src || "";
+    if (!/pbs\.twimg\.com\/media\//.test(src)) return false;
+
+    // 排除视频缩略图（与 video 处于同一媒体容器中）
+    let parent = img.parentElement;
+    while (parent && parent !== article) {
+      const hasOwnVideo = Array.from(parent.querySelectorAll("video")).some(
+        (video) => isOwnContentElement(video, article),
+      );
+      if (hasOwnVideo) return false;
+      parent = parent.parentElement;
+    }
+
+    return true;
+  });
+}
+
+function getOwnMediaImages(article: HTMLElement): HTMLImageElement[] {
+  if (isNewTwitterDom(article)) {
+    return getNewDomMediaImages(article);
+  }
+  const divList = Array.from(article.querySelectorAll("div")) as HTMLElement[];
+  return getImgElementList(divList);
+}
+
+async function extractTweetImages(article: HTMLElement, tweetName: string, startIndex: number, totalCount: number): Promise<string[]> {
+  const imgElementList = getOwnMediaImages(article);
   const images: string[] = [];
   let index = startIndex;
 
@@ -83,16 +119,14 @@ async function extractAllTweetImages(articleList: HTMLElement[]): Promise<string
   let totalCount = 0;
 
   for (const article of articleList) {
-    const divList = Array.from(article.querySelectorAll("div")) as HTMLElement[];
-    totalCount += getImgElementList(divList).length;
+    totalCount += getOwnMediaImages(article).length;
   }
 
   for (const article of articleList) {
     article.scrollIntoView({ behavior: "instant", block: "center" });
     await sleep(200);
     const tweetName = getTweetName(article);
-    const divList = Array.from(article.querySelectorAll("div")) as HTMLElement[];
-    const images = await extractTweetImages(divList, tweetName, globalIndex, totalCount);
+    const images = await extractTweetImages(article, tweetName, globalIndex, totalCount);
     globalIndex += images.length;
     allImages.push(...images);
   }

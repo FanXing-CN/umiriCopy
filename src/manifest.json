@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "umiriCopy",
-  "version": "0.1.2",
+  "version": "0.1.6",
+  "version_name": "0.1.6-alpha",
   "description": "一键复制推文/帖子或下载视频到剪贴板",
   "icons": {
     "32": "icons/icon32.png",

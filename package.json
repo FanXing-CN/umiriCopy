@@ -1,6 +1,6 @@
 {
   "name": "umiri-copy",
-  "version": "0.1.2",
+  "version": "0.1.6-alpha",
   "type": "module",
   "scripts": {
     "dev": "vite build --watch --mode development",

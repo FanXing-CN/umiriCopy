@@ -1,27 +1,158 @@
 import { appState } from "../store";
+import { JSON_SCHEMA_SYSTEM_MESSAGE } from "../../options/types";
 
-export async function getOpenAITranslation(text: string): Promise<string> {
-    const fetchParam = {
+export interface TranslationEntry {
+    header: string;
+    content: string;
+}
+
+interface ChatMessage {
+    role: "system" | "user" | "assistant";
+    content: string;
+}
+
+function buildChatRequest(
+    messages: ChatMessage[],
+    extra: Record<string, unknown> = {},
+) {
+    return {
         headers: {
             "content-type": "application/json",
             Authorization: "Bearer " + appState.options.apiKey,
         },
         method: "POST",
         body: JSON.stringify({
-            model: appState.options.model,
-            messages: [
-                { role: "system", content: appState.options.systemMessage },
-                { role: "user", content: text },
-            ],
             ...appState.options.otherParam,
+            model: appState.options.model,
+            messages,
+            ...extra,
+            stream: false,
         }),
     };
-    const data = await sendChromeMessage("GMFetch", {
+}
+
+async function requestChatCompletion(
+    messages: ChatMessage[],
+    extra: Record<string, unknown> = {},
+) {
+    return sendChromeMessage("GMFetch", {
         url: appState.options.baseUrl + "/chat/completions",
-        option: fetchParam,
+        option: buildChatRequest(messages, extra),
         formatType: "json",
     });
-    return data.choices[0].message.content;
+}
+
+function stripCodeFence(text: string): string {
+    let result = text.trim();
+    if (result.startsWith("```")) {
+        result = result
+            .replace(/^```(?:json)?\s*/i, "")
+            .replace(/\s*```$/, "")
+            .trim();
+    }
+    return result;
+}
+
+function getAssistantContent(response: any): string {
+    const content = response?.choices?.[0]?.message?.content;
+    if (typeof content !== "string" || !content.trim()) {
+        throw new Error("模型未返回有效译文");
+    }
+    return content;
+}
+
+function parseTranslationArray(text: string, expectedLength: number): string[] {
+    const parsed = JSON.parse(stripCodeFence(text));
+    const list = Array.isArray(parsed) ? parsed : parsed?.translations;
+    if (
+        !Array.isArray(list) ||
+        list.length !== expectedLength ||
+        list.some((item) => typeof item !== "string")
+    ) {
+        throw new Error("返回格式或元素数量不匹配");
+    }
+    return list;
+}
+
+async function translateSingleText(text: string): Promise<string> {
+    if (!text || !text.trim()) return text;
+    const response = await requestChatCompletion([
+        { role: "system", content: appState.options.systemMessage },
+        { role: "user", content: text },
+    ]);
+    return getAssistantContent(response);
+}
+
+async function translateTextsConcurrently(
+    texts: string[],
+    concurrency = 4,
+): Promise<string[]> {
+    const results = [...texts];
+    for (let start = 0; start < texts.length; start += concurrency) {
+        const chunk = texts.slice(start, start + concurrency);
+        const translated = await Promise.all(
+            chunk.map((text) =>
+                text.trim() ? translateSingleText(text) : Promise.resolve(text),
+            ),
+        );
+        results.splice(start, translated.length, ...translated);
+    }
+    return results;
+}
+
+export async function translateEntries(
+    entries: TranslationEntry[],
+    translate: boolean,
+    separator: string,
+): Promise<string> {
+    if (entries.length === 0) return "";
+
+    let contents = entries.map((entry) => entry.content);
+
+    if (translate) {
+        if (!(appState.options.batchTranslation && entries.length > 1)) {
+            contents = await translateTextsConcurrently(contents);
+        } else if (appState.options.enableJsonSchema) {
+            const response = await requestChatCompletion(
+                [
+                    { role: "system", content: appState.options.systemMessage },
+                    { role: "system", content: JSON_SCHEMA_SYSTEM_MESSAGE },
+                    { role: "user", content: JSON.stringify(contents) },
+                ],
+                { response_format: { type: "json_object" } },
+            );
+            try {
+                contents = parseTranslationArray(getAssistantContent(response), entries.length);
+            } catch (error) {
+                throw new Error(
+                    `LLM 结构化输出解析失败: ${error instanceof Error ? error.message : String(error)}`,
+                );
+            }
+        } else {
+            const response = await requestChatCompletion([
+                { role: "system", content: appState.options.systemMessage },
+                { role: "system", content: appState.options.jsonSystemMessage },
+                { role: "user", content: JSON.stringify(contents) },
+            ]);
+            try {
+                contents = parseTranslationArray(getAssistantContent(response), entries.length);
+            } catch (error) {
+                throw new Error(
+                    `LLM 返回 JSON 格式错误: ${error instanceof Error ? error.message : String(error)}`,
+                );
+            }
+        }
+    }
+
+    const text = entries
+        .map(
+            (entry, index) =>
+                `${entry.header}${contents[index] ? `\n` : ""}${contents[index]}`,
+        )
+        .join(separator);
+
+    const suffix = appState.options.suffix?.trim();
+    return translate && suffix ? `${text}\n${suffix}` : text;
 }
 
 export function createElement<T extends Element = Element>(htmlString: string): T {

@@ -1,5 +1,9 @@
 import { reactive } from "vue";
-import type { ProviderConfig } from "../options/types";
+import {
+  DEFAULT_JSON_SYSTEM_MESSAGE,
+  normalizeProviderConfig,
+  type ProviderConfig,
+} from "../options/types";
 
 export interface AppState {
   loading: {
@@ -25,6 +29,10 @@ export interface AppState {
     model: string;
     baseUrl: string;
     systemMessage: string;
+    jsonSystemMessage: string;
+    suffix: string;
+    batchTranslation: boolean;
+    enableJsonSchema: boolean;
     otherParam: Record<string, unknown>;
   };
   providers: ProviderConfig[];
@@ -47,6 +55,10 @@ export const appState = reactive<AppState>({
     model: "",
     baseUrl: "",
     systemMessage: "",
+    jsonSystemMessage: DEFAULT_JSON_SYSTEM_MESSAGE,
+    suffix: "",
+    batchTranslation: false,
+    enableJsonSchema: false,
     otherParam: {},
   },
   providers: [],
@@ -55,7 +67,17 @@ export const appState = reactive<AppState>({
 });
 
 export function applyProvider(provider: ProviderConfig) {
-  const { apiKey, model, baseUrl, systemMessage, customVariables } = provider;
+  const {
+    apiKey,
+    model,
+    baseUrl,
+    systemMessage,
+    jsonSystemMessage,
+    suffix,
+    customVariables,
+    batchTranslation,
+    enableJsonSchema,
+  } = provider;
   const customVars: Record<string, unknown> = {};
   if (customVariables && Array.isArray(customVariables)) {
     for (const v of customVariables) {
@@ -71,11 +93,16 @@ export function applyProvider(provider: ProviderConfig) {
       }
     }
   }
+  const useBatch = batchTranslation ?? false;
   Object.assign(appState.options, {
     apiKey,
     model,
     baseUrl,
     systemMessage,
+    jsonSystemMessage,
+    suffix: suffix ?? "",
+    batchTranslation: useBatch,
+    enableJsonSchema: !!(useBatch && enableJsonSchema),
     otherParam: { ...customVars },
   });
 }
@@ -94,9 +121,11 @@ export async function refreshProvidersFromStorage() {
   if (stored?.providers) {
     let providers: ProviderConfig[] = [];
     if (Array.isArray(stored.providers)) {
-      providers = stored.providers;
+      providers = stored.providers.map((p: unknown) => normalizeProviderConfig(p));
     } else if (typeof stored.providers === "object") {
-      providers = Object.values(stored.providers);
+      providers = Object.values(stored.providers).map((p: unknown) =>
+        normalizeProviderConfig(p),
+      );
     }
 
     appState.providers = providers;

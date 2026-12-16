@@ -1,212 +1,118 @@
-const FEATURES = {};
+import { getOwnArticleVideos } from "../utils";
 
-const FIELD_TOGGLES = {};
-
-export interface TweetDetailVariables {
-  focalTweetId: string;
-  referrer: string;
-  with_rux_injections: boolean;
-  rankingMode: string;
-  includePromotedContent: boolean;
-  withCommunity: boolean;
-  withQuickPromoteEligibilityTweetFields: boolean;
-  withBirdwatchNotes: boolean;
-  withVoice: boolean;
-}
-
-export interface TweetUser {
-  id: string;
-  name: string;
-  screenName: string;
-  avatarUrl: string;
-  isVerified: boolean;
-}
-
-export interface TweetMedia {
-  type: 'photo' | 'video' | 'animated_gif';
+export interface TweetVideo {
   url: string;
-  width: number;
-  height: number;
-  videoUrl?: string;
-  videoDuration?: number;
+  filename: string;
 }
 
-export interface TweetDetail {
-  id: string;
-  text: string;
-  createdAt: string;
-  user: TweetUser;
-  media: TweetMedia[];
-  favoriteCount: number;
-  retweetCount: number;
-  replyCount: number;
-  quoteCount: number;
+interface PlayerProps {
+  progressiveSrc?: unknown;
+  downloadUrl?: unknown;
+  src?: unknown;
+  content?: {
+    mediaAssetUrl?: unknown;
+  } | null;
 }
 
-export async function fetchTweetDetail(tweetId: string): Promise<unknown> {
-  const ct0 = document.cookie.match(/ct0=([^;]+)/)?.[1] || '';
-
-  const variables: TweetDetailVariables = {
-    focalTweetId: tweetId,
-    referrer: 'home',
-    with_rux_injections: false,
-    rankingMode: 'Relevance',
-    includePromotedContent: true,
-    withCommunity: true,
-    withQuickPromoteEligibilityTweetFields: true,
-    withBirdwatchNotes: true,
-    withVoice: true,
-  };
-
-  const url =
-    'https://x.com/i/api/graphql/QrLp7AR-eMyamw8D1N9l6A/TweetDetail?' +
-    'variables=' +
-    encodeURIComponent(JSON.stringify(variables)) +
-    '&features=' +
-    encodeURIComponent(JSON.stringify(FEATURES)) +
-    '&fieldToggles=' +
-    encodeURIComponent(JSON.stringify(FIELD_TOGGLES));
-
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('GET', url, true);
-    xhr.setRequestHeader(
-      'authorization',
-      'Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA'
-    );
-    xhr.setRequestHeader('x-csrf-token', ct0);
-    xhr.setRequestHeader('x-twitter-active-user', 'yes');
-    xhr.setRequestHeader('x-twitter-auth-type', 'OAuth2Client');
-    xhr.withCredentials = true;
-    xhr.onload = () => {
-      try {
-        resolve(JSON.parse(xhr.responseText));
-      } catch (e) {
-        reject(e);
-      }
-    };
-    xhr.onerror = reject;
-    xhr.send();
-  });
+interface FiberNode {
+  memoizedProps?: unknown;
+  pendingProps?: unknown;
+  return?: FiberNode | null;
 }
 
-interface RawTweetResult {
-  rest_id: string;
-  legacy: {
-    full_text: string;
-    created_at: string;
-    favorite_count: number;
-    retweet_count: number;
-    reply_count: number;
-    quote_count: number;
-    extended_entities?: {
-      media: Array<{
-        type: 'photo' | 'video' | 'animated_gif';
-        media_url_https: string;
-        original_info: { width: number; height: number };
-        video_info?: {
-          duration_millis: number;
-          variants: Array<{
-            bitrate?: number;
-            content_type: string;
-            url: string;
-          }>;
-        };
-      }>;
-    };
-  };
-  core: {
-    user_results: {
-      result: {
-        rest_id: string;
-        core: { name: string; screen_name: string };
-        avatar: { image_url: string };
-        is_blue_verified: boolean;
-      };
-    };
-  };
+function isHttpUrl(value: unknown): value is string {
+  return typeof value === "string" && /^https?:\/\//.test(value);
 }
 
-interface RawTweetDetailResponse {
-  data: {
-    threaded_conversation_with_injections_v2: {
-      instructions: Array<{
-        type?: string;
-        entries?: Array<{
-          content: {
-            __typename: string;
-            itemContent?: {
-              tweet_results: { result: RawTweetResult };
-            };
-          };
-        }>;
-      }>;
-    };
-  };
+function isDirectVideoUrl(value: unknown): value is string {
+  return isHttpUrl(value) && /\.(mp4|m4v|webm)(\?|$)/i.test(value);
 }
 
-function parseTweetResult(result: RawTweetResult): TweetDetail {
-  const user = result.core.user_results.result;
-  const media: TweetMedia[] = [];
+function extractUrlFromProps(props: unknown): string | null {
+  if (!props || typeof props !== "object") return null;
+  const candidate = props as PlayerProps;
 
-  if (result.legacy.extended_entities?.media) {
-    for (const m of result.legacy.extended_entities.media) {
-      const item: TweetMedia = {
-        type: m.type,
-        url: m.media_url_https,
-        width: m.original_info.width,
-        height: m.original_info.height,
-      };
-      if (m.video_info && m.type === 'video') {
-        const mp4Variants = m.video_info.variants.filter(
-          (v) => v.content_type === 'video/mp4' && v.bitrate
-        );
-        if (mp4Variants.length > 0) {
-          const best = mp4Variants.sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
-          item.videoUrl = best.url;
-          item.videoDuration = m.video_info.duration_millis;
-        }
-      }
-      media.push(item);
-    }
+  if (isDirectVideoUrl(candidate.progressiveSrc)) {
+    return candidate.progressiveSrc;
+  }
+  if (isDirectVideoUrl(candidate.downloadUrl)) {
+    return candidate.downloadUrl;
+  }
+  if (isDirectVideoUrl(candidate.src)) {
+    return candidate.src;
   }
 
-  return {
-    id: result.rest_id,
-    text: result.legacy.full_text,
-    createdAt: result.legacy.created_at,
-    user: {
-      id: user.rest_id,
-      name: user.core.name,
-      screenName: user.core.screen_name,
-      avatarUrl: user.avatar.image_url,
-      isVerified: user.is_blue_verified,
-    },
-    media,
-    favoriteCount: result.legacy.favorite_count,
-    retweetCount: result.legacy.retweet_count,
-    replyCount: result.legacy.reply_count,
-    quoteCount: result.legacy.quote_count,
-  };
-}
-
-export async function getTweetDetail(tweetId: string): Promise<TweetDetail | null> {
-  const response = (await fetchTweetDetail(tweetId)) as RawTweetDetailResponse;
-
-  const instructions = response.data?.threaded_conversation_with_injections_v2?.instructions;
-  if (!instructions) return null;
-
-  for (const instruction of instructions) {
-    if (!instruction.entries) continue;
-    for (const entry of instruction.entries) {
-      if (entry.content.__typename === 'TimelineTimelineItem') {
-        const tweetResult = entry.content.itemContent?.tweet_results?.result;
-        if (tweetResult && tweetResult.rest_id === tweetId) {
-          return parseTweetResult(tweetResult);
-        }
-      }
-    }
+  const content = candidate.content;
+  if (content && typeof content === "object") {
+    const assetUrl = content.mediaAssetUrl;
+    if (isDirectVideoUrl(assetUrl)) return assetUrl;
   }
 
   return null;
+}
+
+function getUrlFromReactTree(video: HTMLVideoElement, article: HTMLElement): string | null {
+  let current: HTMLElement | null = video.parentElement;
+  while (current && article.contains(current)) {
+    const reactKeys = Object.keys(current);
+    const propsKey = reactKeys.find((key) => key.startsWith("__reactProps$"));
+    if (propsKey) {
+      const direct = extractUrlFromProps(
+        (current as unknown as Record<string, unknown>)[propsKey],
+      );
+      if (direct) return direct;
+    }
+
+    const fiberKey = reactKeys.find((key) => key.startsWith("__reactFiber$"));
+    if (fiberKey) {
+      let fiber = (current as unknown as Record<string, unknown>)[fiberKey] as
+        | FiberNode
+        | null
+        | undefined;
+      let depth = 0;
+      while (fiber && depth < 40) {
+        const fromProps =
+          extractUrlFromProps(fiber.memoizedProps) ??
+          extractUrlFromProps(fiber.pendingProps);
+        if (fromProps) return fromProps;
+        fiber = fiber.return;
+        depth++;
+      }
+    }
+
+    current = current.parentElement;
+  }
+  return null;
+}
+
+function getDirectVideoSrc(video: HTMLVideoElement): string | null {
+  const src = video.currentSrc || video.src;
+  if (isDirectVideoUrl(src) && src.includes("video.twimg.com")) {
+    return src;
+  }
+  return null;
+}
+
+function extractVideoFilename(url: string): string {
+  const urlWithoutQuery = url.split("?")[0];
+  const parts = urlWithoutQuery.split("/");
+  const filename = parts[parts.length - 1];
+  return filename || "video.mp4";
+}
+
+export function extractTweetVideos(article: HTMLElement): TweetVideo[] {
+  const videos = getOwnArticleVideos(article);
+  const urls: string[] = [];
+
+  for (const video of videos) {
+    const url = getDirectVideoSrc(video) ?? getUrlFromReactTree(video, article);
+    if (url && !urls.includes(url)) {
+      urls.push(url);
+    }
+  }
+
+  return urls.map((url) => ({
+    url,
+    filename: extractVideoFilename(url),
+  }));
 }
