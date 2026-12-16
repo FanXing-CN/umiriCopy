@@ -6,16 +6,21 @@ import type { PlatformState } from '../../shared/composables/createPlatformStore
 import { twitterAdapter } from './adapter';
 import { collectArticleData } from './collectors/articleCollector';
 import { collectTwitterVideos } from './collectors/videoCollector';
+import { getOwnArticleVideos, isNestedArticle } from './utils';
 
 const observerConfig = {
   articleSelector: 'article',
+  articleFilter: (article: HTMLElement) => !isNestedArticle(article),
   getObserverTarget: () => {
+    const main = document.querySelector('main');
+    if (main) return main;
+
     let currElement: HTMLElement | null = document.querySelector('article');
     while (currElement) {
       if (currElement.dataset.testid === 'cellInnerDiv') return currElement.parentElement;
       currElement = currElement.parentElement;
     }
-    return null;
+    return document.body;
   },
 };
 
@@ -41,7 +46,8 @@ const twitterModule: PlatformModule = {
   observer: observerConfig,
   copy: { adapter: twitterAdapter, getOptions },
   video: {
-    canDownload: (articles) => articles.length === 1 && articles[0].querySelector('video') !== null,
+    canDownload: (articles) =>
+      articles.length === 1 && getOwnArticleVideos(articles[0]).length > 0,
     collectVideos: (articles) => collectTwitterVideos(articles[0]),
   },
   developerTools: {

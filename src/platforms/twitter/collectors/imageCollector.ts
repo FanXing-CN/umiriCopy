@@ -1,6 +1,12 @@
 import { buildFileName } from '../../../shared/utils';
 import type { ArticleImageData } from '../../../shared/copy/types';
-import { getTweetTime, getTweetUserScreenName } from '../utils';
+import {
+  getTweetPart,
+  getTweetTime,
+  getTweetUserScreenName,
+  isNewTwitterDom,
+  isOwnContentElement,
+} from '../utils';
 
 function setImageQuality(url: string, quality: string): string {
   const urlObj = new URL(url);
@@ -8,32 +14,84 @@ function setImageQuality(url: string, quality: string): string {
   return urlObj.toString();
 }
 
+function getNewDomMediaImages(article: HTMLElement): HTMLImageElement[] {
+  const attachments = getTweetPart(article, '-attachments') ?? article;
+  return Array.from(attachments.querySelectorAll('img')).filter((img) => {
+    // 排除引用推文中的图片/头像
+    if (!isOwnContentElement(img, article)) return false;
+
+    const src = img.currentSrc || img.src || '';
+    if (!/pbs\.twimg\.com\/media\//.test(src)) return false;
+
+    // 排除视频缩略图（与 video 处于同一媒体容器中）
+    let parent = img.parentElement;
+    while (parent && parent !== article) {
+      const hasOwnVideo = Array.from(parent.querySelectorAll('video')).some((video) =>
+        isOwnContentElement(video, article),
+      );
+      if (hasOwnVideo) return false;
+      parent = parent.parentElement;
+    }
+
+    return true;
+  });
+}
+
+function buildImageData(
+  source: string,
+  index: number,
+  userName: string,
+  date: Date,
+  alt: string,
+): ArticleImageData | null {
+  if (!source) return null;
+  const url = setImageQuality(source, 'orig');
+  const path = new URL(url).pathname.split('/').pop() || `image_${index + 1}`;
+  const extensionMatch = path.match(/\.([^.]+)$/);
+  const fileName = extensionMatch ? path.slice(0, -extensionMatch[0].length) : path;
+  const imageName = buildFileName(userName, date, fileName, 'jpg');
+  return { alt, url, imageName };
+}
+
 export async function collectArticleImageData(
   article: HTMLElement,
   includeAlt: boolean,
 ): Promise<ArticleImageData[]> {
+  const userName = getTweetUserScreenName(article);
+  const date = getTweetTime(article);
+  const result: ArticleImageData[] = [];
+
+  if (isNewTwitterDom(article)) {
+    const images = getNewDomMediaImages(article);
+    for (let index = 0; index < images.length; index++) {
+      const image = images[index];
+      const imageData = buildImageData(
+        image.currentSrc || image.src,
+        index,
+        userName,
+        date,
+        includeAlt ? image.alt || '' : '',
+      );
+      if (imageData) result.push(imageData);
+    }
+    return result;
+  }
+
   const media = article.querySelector<HTMLElement>('div[aria-labelledby]')?.children[0] as
     HTMLElement | undefined;
   if (!media || media.querySelector('time')) return [];
 
   const imageLinks = Array.from(media.querySelectorAll('a[href*="/photo/"]'));
-  const userName = getTweetUserScreenName(article);
-  const date = getTweetTime(article);
-  const result: ArticleImageData[] = [];
   for (let index = 0; index < imageLinks.length; index++) {
     const imageLink = imageLinks[index];
     const image = imageLink.querySelector<HTMLImageElement>('img');
     if (!image) continue;
-    const url = setImageQuality(image.src, 'orig');
-    const path = new URL(url).pathname.split('/').pop() || `image_${index + 1}`;
-    const extensionMatch = path.match(/\.([^.]+)$/);
-    const fileName = extensionMatch ? path.slice(0, -extensionMatch[0].length) : path;
-    const imageName = buildFileName(userName, date, fileName, 'jpg');
     const hasAltNode = Array.from(imageLink.parentElement?.querySelectorAll('span') || []).some(
       (item) => item.textContent === 'ALT',
     );
     const alt = includeAlt && hasAltNode ? image.alt : '';
-    result.push({ alt, url, imageName });
+    const imageData = buildImageData(image.src, index, userName, date, alt);
+    if (imageData) result.push(imageData);
   }
 
   return result;

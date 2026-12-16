@@ -10,6 +10,7 @@ const ARTICLE_ID_DATA_KEY = 'umiriSelectorId';
 
 export interface ArticleObserverConfig {
   articleSelector: string | (() => string);
+  articleFilter?(article: HTMLElement): boolean;
   getObserverTarget(): HTMLElement | null;
   getAnchor?(article: HTMLElement): HTMLElement | null;
   singleSelect?: boolean;
@@ -23,7 +24,7 @@ interface SelectorEntry {
 }
 
 export function createArticleSelectorObserver(config: ArticleObserverConfig) {
-  const { articleSelector, getObserverTarget, getAnchor, singleSelect } = config;
+  const { articleSelector, articleFilter, getObserverTarget, getAnchor, singleSelect } = config;
 
   const mountedSelectors: Map<string, SelectorEntry> = new Map();
   const borderElements: Map<string, HTMLElement> = new Map();
@@ -32,6 +33,8 @@ export function createArticleSelectorObserver(config: ArticleObserverConfig) {
   let overlayElement: HTMLElement | null = null;
   let overlayHost: HTMLElement | null = null;
   let resizeHandler: (() => void) | null = null;
+  let observerRafId: number | null = null;
+  let isActive = false;
 
   function getArticleId(article: HTMLElement): string {
     if (!article.dataset[ARTICLE_ID_DATA_KEY]) {
@@ -156,11 +159,36 @@ export function createArticleSelectorObserver(config: ArticleObserverConfig) {
     }
   }
 
+  function removeMountedSelector(articleId: string) {
+    const entry = mountedSelectors.get(articleId);
+    if (!entry) return;
+    render(null, entry.host);
+    entry.host.remove();
+    mountedSelectors.delete(articleId);
+    const border = borderElements.get(articleId);
+    if (border) {
+      border.remove();
+      borderElements.delete(articleId);
+    }
+    appState.selectedArticles.delete(articleId);
+  }
+
+  function cleanupDetachedSelectors() {
+    for (const [id, entry] of Array.from(mountedSelectors.entries())) {
+      if (!entry.article.isConnected) {
+        removeMountedSelector(id);
+      }
+    }
+  }
+
   function mountNewArticles() {
+    cleanupDetachedSelectors();
+
     const selector = typeof articleSelector === 'function' ? articleSelector() : articleSelector;
     const articleList = Array.from(document.querySelectorAll(selector));
     for (const article of articleList) {
       const articleEl = article as HTMLElement;
+      if (articleFilter && !articleFilter(articleEl)) continue;
       const id = getArticleId(articleEl);
       if (mountedSelectors.has(id)) continue;
 
@@ -184,11 +212,16 @@ export function createArticleSelectorObserver(config: ArticleObserverConfig) {
     if (!target) return;
 
     const observer = new MutationObserver(() => {
-      mountNewArticles();
-      reconcileSelectedArticles();
-      updateAllSelectorPositions();
+      if (observerRafId !== null) return;
+      observerRafId = requestAnimationFrame(() => {
+        observerRafId = null;
+        if (!isActive) return;
+        mountNewArticles();
+        reconcileSelectedArticles();
+        updateAllSelectorPositions();
+      });
     });
-    observer.observe(target, { childList: true });
+    observer.observe(target, { childList: true, subtree: true });
     activeObservers.push(observer);
   }
 
@@ -199,6 +232,7 @@ export function createArticleSelectorObserver(config: ArticleObserverConfig) {
       return;
     }
 
+    isActive = true;
     createOverlay();
     setupPositionListeners();
     mountNewArticles();
@@ -206,6 +240,12 @@ export function createArticleSelectorObserver(config: ArticleObserverConfig) {
   }
 
   async function unmountAllSelectors() {
+    isActive = false;
+    if (observerRafId !== null) {
+      cancelAnimationFrame(observerRafId);
+      observerRafId = null;
+    }
+
     for (const [, border] of borderElements) {
       border.remove();
     }

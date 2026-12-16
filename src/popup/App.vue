@@ -1,5 +1,6 @@
 <script setup lang="ts">
-const version = chrome.runtime.getManifest().version;
+const manifest = chrome.runtime.getManifest();
+const version = manifest.version_name || manifest.version;
 
 const openOptions = () => {
   if (chrome.runtime.openOptionsPage) {

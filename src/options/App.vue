@@ -110,7 +110,7 @@ const exportConfig = () => {
   try {
     const manifest = chrome.runtime.getManifest();
     const exportData: ExportedOptionsData = {
-      version: manifest?.version || '0.1.4',
+      version: manifest?.version || '0.1.6',
       exportedAt: new Date().toISOString(),
       data: JSON.parse(JSON.stringify(options.value)),
     };
@@ -212,7 +212,7 @@ const handleImportFile = async (event: Event) => {
         </button>
         <a
           class="header-btn github-btn"
-          href="https://github.com/xxxxxdiqrb/umiriCopy"
+          href="https://github.com/FanXing-CN/umiriCopy"
           target="_blank"
           rel="noopener noreferrer"
           title="GitHub 仓库"

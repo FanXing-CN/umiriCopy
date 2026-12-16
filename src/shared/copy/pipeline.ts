@@ -98,5 +98,9 @@ export async function executeCopyPipeline(
       throw toCopyStageError(CopyStage.Screenshot, '截图获取失败', error);
     }
   }
-  return composeCopyContent(processedArticleDataList, screenshot, options.suffix);
+  return composeCopyContent(
+    processedArticleDataList,
+    screenshot,
+    options.translate ? options.suffix : '',
+  );
 }

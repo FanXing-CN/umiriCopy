@@ -1,52 +1,297 @@
 import { formatDateForFilename } from '../../shared/utils';
 
+const TWITTER_SNOWFLAKE_EPOCH = 1288834974657;
+
+export function isNestedArticle(article: HTMLElement): boolean {
+  return !!article.parentElement?.closest('article');
+}
+
+function getTweetWrapper(article: HTMLElement): HTMLElement | null {
+  const parent = article.parentElement;
+  if (
+    parent &&
+    parent.getAttribute('role') === 'article' &&
+    parent.hasAttribute('aria-labelledby')
+  ) {
+    return parent;
+  }
+  return null;
+}
+
+export function isOwnContentElement(element: Element, article: HTMLElement): boolean {
+  if (element.closest('article') !== article) return false;
+  const quotedCard = element.closest('[role="link"]');
+  return !(quotedCard && article.contains(quotedCard));
+}
+
+export function isNewTwitterDom(article: HTMLElement): boolean {
+  if (getTweetWrapper(article)) return true;
+  // 推文详情页的主推文没有 aria-labelledby 包裹层，但同样不再包含旧版 testid/time
+  return !article.querySelector(
+    'div[data-testid="User-Name"], div[data-testid="tweetText"], a > time',
+  );
+}
+
+/**
+ * 新版 X 会在包裹 article 的 div[role="article"] 上用 aria-labelledby
+ * 引用本条推文的各个部分，id 均以 `-author` / `-time` / `-text` /
+ * `-attachments` 等后缀结尾。
+ */
+export function getTweetPart(article: HTMLElement, suffix: string): HTMLElement | null {
+  const wrapper = getTweetWrapper(article);
+  if (!wrapper) return null;
+
+  const labels = wrapper.getAttribute('aria-labelledby')?.split(/\s+/) ?? [];
+  for (const id of labels) {
+    if (!id.endsWith(suffix)) continue;
+    const element = document.getElementById(id);
+    if (element && article.contains(element)) {
+      return element as HTMLElement;
+    }
+  }
+  return null;
+}
+
+export function getTweetAuthorElement(article: HTMLElement): HTMLElement | null {
+  return (
+    getTweetPart(article, '-author') ??
+    (article.querySelector('div[data-testid="User-Name"]') as HTMLElement | null)
+  );
+}
+
+function findOwnStatusLink(article: HTMLElement): HTMLAnchorElement | null {
+  let fallback: HTMLAnchorElement | null = null;
+  const links = Array.from(article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]'));
+  for (const link of links) {
+    if (!isOwnContentElement(link, article)) continue;
+    const href = link.getAttribute('href') || '';
+    if (/\/status\/\d+\/?$/.test(href)) return link;
+    if (!fallback && /\/status\/\d+\//.test(href)) fallback = link;
+  }
+  return fallback;
+}
+
 export function extractTweetTextContent(tweetTextElement: HTMLElement): string {
-  const childrenList = Array.from(tweetTextElement.children);
   let textContent = '';
-  for (const children of childrenList) {
-    if (children.nodeName === 'IMG') {
-      textContent += (children as HTMLImageElement).alt;
+  for (const node of Array.from(tweetTextElement.childNodes)) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      textContent += node.textContent ?? '';
+      continue;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) continue;
+
+    const element = node as HTMLElement;
+    if (element.nodeName === 'BR') {
+      textContent += '\n';
+    } else if (element.nodeName === 'IMG') {
+      textContent += (element as HTMLImageElement).alt;
     } else {
-      textContent += (children as HTMLElement).textContent;
+      textContent += element.textContent ?? '';
     }
   }
   return textContent;
 }
 
+export function getTweetTextElement(article: HTMLElement): HTMLElement | null {
+  const newText = getTweetPart(article, '-text');
+  if (newText) return newText;
+
+  if (!isNewTwitterDom(article)) {
+    const oldText = article.querySelector('div[data-testid="tweetText"]') as HTMLElement | null;
+    if (!oldText) return null;
+
+    // 旧版 DOM 中引用推文的文本位于 div[aria-labelledby] 内，需要跳过
+    const oldMediaContainer = article.querySelector('div[aria-labelledby]');
+    if (oldMediaContainer?.contains(oldText)) return null;
+
+    return oldText;
+  }
+
+  // 新版推文详情页的主推文：正文由包含 text-[length:inherit] 的 span 组成
+  const textSpans = Array.from(
+    article.querySelectorAll<HTMLElement>('[class*="text-[length:inherit]"]'),
+  );
+  for (const span of textSpans) {
+    if (!isOwnContentElement(span, article)) continue;
+    if (span.parentElement) return span.parentElement;
+  }
+
+  // 兜底：正文容器通常带有 whitespace-pre-wrap
+  const preWrapElements = Array.from(article.querySelectorAll<HTMLElement>('div'));
+  for (const element of preWrapElements) {
+    if (!isOwnContentElement(element, article)) continue;
+    if (
+      element.classList.contains('whitespace-pre-wrap') &&
+      element.classList.contains('text-primary')
+    ) {
+      return element;
+    }
+  }
+
+  return null;
+}
+
+function getElementLines(element: HTMLElement): string[] {
+  const text = element.innerText || element.textContent || '';
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
 export function getTweetUserScreenName(article: HTMLElement): string {
-  const userInfoElement = article.querySelector(
-    'div[data-testid="User-Name"]',
-  ) as HTMLElement | null;
-  if (!userInfoElement) {
-    return 'unknown';
+  if (!isNewTwitterDom(article)) {
+    const userInfoElement = article.querySelector(
+      'div[data-testid="User-Name"]',
+    ) as HTMLElement | null;
+    if (!userInfoElement) {
+      return 'unknown';
+    }
+    const userNameText = userInfoElement.children?.[1]?.textContent;
+    if (typeof userNameText !== 'string') {
+      return 'unknown';
+    }
+    return userNameText.split('·')[0];
   }
-  const userNameText = userInfoElement.children?.[1]?.textContent;
-  if (typeof userNameText !== 'string') {
-    return 'unknown';
+
+  const authorElement = getTweetAuthorElement(article);
+  if (authorElement) {
+    const lines = getElementLines(authorElement);
+    const handleLine = lines.find((line) => line.startsWith('@'));
+    if (handleLine) return handleLine.split('·')[0].trim();
+    if (lines[1]) return lines[1].split('·')[0].trim();
+    if (lines[0]) return lines[0].split('·')[0].trim();
   }
-  return userNameText.split('·')[0];
+
+  // 新版详情页的主推文没有 -author 节点，从头像 alt 或用户链接中提取
+  const avatars = Array.from(article.querySelectorAll<HTMLImageElement>('img[alt^="@"]'));
+  for (const avatar of avatars) {
+    if (isOwnContentElement(avatar, article) && avatar.alt) return avatar.alt;
+  }
+
+  const links = Array.from(article.querySelectorAll<HTMLAnchorElement>('a[href]'));
+  for (const link of links) {
+    if (!isOwnContentElement(link, article)) continue;
+    const href = link.getAttribute('href') || '';
+    const text = (link.innerText || link.textContent || '').trim().split('\n')[0];
+    if (text.startsWith('@') && /^\/[^/]+\/?$/.test(href)) return text;
+  }
+
+  return 'unknown';
 }
 
 export function getTweetUserName(article: HTMLElement): string {
-  const userInfoElement = article.querySelector(
-    'div[data-testid="User-Name"]',
-  ) as HTMLElement | null;
-  if (!userInfoElement) {
-    return 'unknown';
+  if (!isNewTwitterDom(article)) {
+    const userInfoElement = article.querySelector(
+      'div[data-testid="User-Name"]',
+    ) as HTMLElement | null;
+    if (!userInfoElement) {
+      return 'unknown';
+    }
+    const userNameText = userInfoElement.children?.[0]?.textContent;
+    const userNameElement = Array.from(userInfoElement.querySelectorAll('span')).find(
+      (item) => item.textContent === userNameText,
+    );
+    if (!userNameElement) {
+      return 'unknown';
+    }
+    return extractTweetTextContent(userNameElement as HTMLElement);
   }
-  const userNameText = userInfoElement.children?.[0]?.textContent;
-  const userNameElement = Array.from(userInfoElement.querySelectorAll('span')).find(
-    (item) => item.textContent === userNameText,
-  );
-  if (!userNameElement) {
-    return 'unknown';
+
+  const authorElement = getTweetAuthorElement(article);
+  if (authorElement) {
+    const lines = getElementLines(authorElement);
+    const displayName = lines.find((line) => !line.startsWith('@') && !line.startsWith('·'));
+    if (displayName) return displayName;
   }
-  return extractTweetTextContent(userNameElement as HTMLElement);
+
+  const screenName = getTweetUserScreenName(article);
+  return screenName !== 'unknown' ? screenName.replace(/^@/, '') : 'unknown';
+}
+
+export function getTweetStatusId(article: HTMLElement): string | null {
+  const timeElement = getTweetPart(article, '-time');
+  const href =
+    timeElement?.getAttribute('href') ??
+    findOwnStatusLink(article)?.getAttribute('href') ??
+    null;
+
+  if (!href) return null;
+  const match = href.match(/\/status\/(\d+)/);
+  return match ? match[1] : null;
+}
+
+function getDateFromSnowflake(statusId: string): Date | null {
+  // 2006 年等早期推文 ID 不是 snowflake，长度明显较短
+  if (statusId.length < 15) return null;
+
+  try {
+    const timestamp = Number(BigInt(statusId) >> 22n) + TWITTER_SNOWFLAKE_EPOCH;
+    const date = new Date(timestamp);
+    if (isNaN(date.getTime()) || timestamp <= TWITTER_SNOWFLAKE_EPOCH) {
+      return null;
+    }
+    return date;
+  } catch {
+    return null;
+  }
+}
+
+function parseTimeText(text: string): Date | null {
+  const normalized = text.trim();
+  if (!normalized) return null;
+
+  const zhFull = normalized.match(/(\d{4})年(\d{1,2})月(\d{1,2})日/);
+  if (zhFull) {
+    return new Date(Number(zhFull[1]), Number(zhFull[2]) - 1, Number(zhFull[3]));
+  }
+
+  const zhShort = normalized.match(/(\d{1,2})月(\d{1,2})日/);
+  if (zhShort) {
+    const now = new Date();
+    return new Date(now.getFullYear(), Number(zhShort[1]) - 1, Number(zhShort[2]));
+  }
+
+  const enFull = normalized.match(/([A-Za-z]{3,})\s+(\d{1,2}),?\s+(\d{4})/);
+  if (enFull) {
+    const parsed = new Date(`${enFull[1]} ${enFull[2]}, ${enFull[3]}`);
+    if (!isNaN(parsed.getTime())) return parsed;
+  }
+
+  const enShort = normalized.match(/([A-Za-z]{3,})\s+(\d{1,2})/);
+  if (enShort) {
+    const now = new Date();
+    const parsed = new Date(`${enShort[1]} ${enShort[2]}, ${now.getFullYear()}`);
+    if (!isNaN(parsed.getTime())) return parsed;
+  }
+
+  const fallback = new Date(normalized);
+  return isNaN(fallback.getTime()) ? null : fallback;
 }
 
 export function getTweetTime(article: HTMLElement): Date {
-  const timeElement = article.querySelector('a > time');
-  return timeElement ? new Date(timeElement.getAttribute('datetime')!) : new Date();
+  const legacyTimeElement = article.querySelector('a > time') as HTMLTimeElement | null;
+  if (legacyTimeElement) {
+    const datetime = legacyTimeElement.getAttribute('datetime');
+    if (datetime) {
+      const parsed = new Date(datetime);
+      if (!isNaN(parsed.getTime())) return parsed;
+    }
+  }
+
+  const statusId = getTweetStatusId(article);
+  if (statusId) {
+    const snowflakeDate = getDateFromSnowflake(statusId);
+    if (snowflakeDate) return snowflakeDate;
+  }
+
+  const timeElement = getTweetPart(article, '-time') ?? findOwnStatusLink(article);
+  if (timeElement) {
+    const textDate = parseTimeText(timeElement.innerText || timeElement.textContent || '');
+    if (textDate) return textDate;
+  }
+
+  return new Date();
 }
 
 export function getTweetName(article: HTMLElement): string {
@@ -55,4 +300,17 @@ export function getTweetName(article: HTMLElement): string {
   const timeStr = formatDateForFilename(date);
 
   return `${userName}_${timeStr}`;
+}
+
+export function getOwnArticleVideos(article: HTMLElement): HTMLVideoElement[] {
+  if (isNewTwitterDom(article)) {
+    return Array.from(article.querySelectorAll('video')).filter((video) =>
+      isOwnContentElement(video, article),
+    );
+  }
+
+  const mediaContainer = article.querySelector('div[aria-labelledby]')?.children?.[0];
+  if (!mediaContainer || mediaContainer.querySelector('time')) return [];
+
+  return Array.from(mediaContainer.querySelectorAll('video'));
 }
