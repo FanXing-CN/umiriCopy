@@ -32,6 +32,27 @@ const handleCancel = () => {
   appState.previewDialog.visible = false;
 };
 
+// QQ 会同时计算块边界和空行占位符，剪贴板只保留每个行边界对应的一个 br。
+function flattenClipboardLines(container: HTMLElement) {
+  let previousWasBlock = false;
+  const nodes = Array.from(container.childNodes);
+  for (const [index, node] of nodes.entries()) {
+    const isBlock = node instanceof HTMLElement && node.matches('div, p');
+    if (index > 0 && (isBlock || previousWasBlock)) {
+      node.before(document.createElement('br'));
+    }
+    if (isBlock) {
+      if (node.childNodes.length === 1 && node.firstChild?.nodeName === 'BR') {
+        node.remove();
+      } else {
+        flattenClipboardLines(node);
+        node.replaceWith(...node.childNodes);
+      }
+    }
+    previousWasBlock = isBlock;
+  }
+}
+
 const handleCopy = async () => {
   if (!editorRef.value) return;
   try {
@@ -50,6 +71,7 @@ const handleCopy = async () => {
         img.replaceWith(alt);
       }
     });
+    flattenClipboardLines(clone);
     const html = clone.innerHTML;
     const type = 'text/html';
     const blob = new Blob([html], { type });

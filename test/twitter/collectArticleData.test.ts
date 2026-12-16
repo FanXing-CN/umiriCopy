@@ -75,6 +75,38 @@ describe('collectArticleData with captured Twitter articles', () => {
   }
 });
 
+describe('X detail page author', () => {
+  async function readDetail(name: string) {
+    const article = document.createElement('article');
+    article.innerHTML = `
+      <div><a href="/Riko_kohara"><img alt="@Riko_kohara"></a></div>
+      <div>
+        <span><a href="/Riko_kohara"><div dir="auto">${name}</div></a></span>
+        <span><a href="/Riko_kohara"><span dir="ltr">@Riko_kohara</span></a></span>
+      </div>
+      <div><span class="text-[length:inherit]">正文</span></div>
+      <div role="link"><a href="/Riko_kohara"><div dir="auto">引用帖作者</div></a></div>
+      <a href="/Riko_kohara/status/2133187163399589993">21:07 · 2026年12月16日</a>`;
+    return collectArticleData(article, { copyImages: false, getAlt: false });
+  }
+
+  it('keeps the display name separate from the avatar and account ID', async () => {
+    await expect(readDetail('小原莉子 (ｺﾊﾗﾘｺ)')).resolves.toMatchObject({
+      userName: '小原莉子 (ｺﾊﾗﾘｺ)',
+      userScreenName: '@Riko_kohara',
+      textContent: '正文',
+    });
+  });
+
+  it('preserves emoji in the display name', async () => {
+    expect((await readDetail('昵称<img alt="✨">')).userName).toBe('昵称✨');
+  });
+
+  it('falls back to the handle instead of taking the quoted author', async () => {
+    expect((await readDetail('')).userName).toBe('Riko_kohara');
+  });
+});
+
 describe('extractTweetTextContent links', () => {
   it('uses full href for nested external links', () => {
     const element = document.createElement('div');

@@ -223,15 +223,25 @@ export function getTweetUserName(article: HTMLElement): string {
   }
 
   const screenName = getTweetUserScreenName(article);
-  return screenName !== 'unknown' ? screenName.replace(/^@/, '') : 'unknown';
+  if (screenName === 'unknown') return 'unknown';
+
+  // 详情页头像、昵称和账号分别链接到同一主页，昵称位于 dir="auto" 中。
+  const handle = screenName.replace(/^@/, '');
+  for (const link of article.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+    if (link.pathname.replace(/\/$/, '').toLowerCase() !== `/${handle.toLowerCase()}`) continue;
+    if (!isOwnContentElement(link, article)) continue;
+    const name = link.querySelector<HTMLElement>('[dir="auto"]');
+    if (!name) continue;
+    const displayName = extractTweetTextContent(name).trim();
+    if (displayName && displayName !== screenName) return displayName;
+  }
+  return handle;
 }
 
 export function getTweetStatusId(article: HTMLElement): string | null {
   const timeElement = getTweetPart(article, '-time');
   const href =
-    timeElement?.getAttribute('href') ??
-    findOwnStatusLink(article)?.getAttribute('href') ??
-    null;
+    timeElement?.getAttribute('href') ?? findOwnStatusLink(article)?.getAttribute('href') ?? null;
 
   if (!href) return null;
   const match = href.match(/\/status\/(\d+)/);
