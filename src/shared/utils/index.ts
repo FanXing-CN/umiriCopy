@@ -1,8 +1,5 @@
 import type { LLMProvider, LLMProtocol } from '../../options/types';
-import {
-  BATCH_TRANSLATION_SYSTEM_MESSAGE,
-  TRANSLATION_FORMAT_SYSTEM_MESSAGE,
-} from '../constants';
+import { BATCH_TRANSLATION_SYSTEM_MESSAGE, TRANSLATION_FORMAT_SYSTEM_MESSAGE } from '../constants';
 import { requestLLM } from '../llm';
 import { TRANSLATION_JSON_SCHEMA } from '../llm/schemas';
 
@@ -183,9 +180,7 @@ export async function translateTextContents(
     );
     try {
       const translated = parseTranslationList(getResponseContent(data), contents.length);
-      return translated.map((item, index) =>
-        normalizeTranslatedLineBreaks(contents[index], item),
-      );
+      return translated.map((item, index) => normalizeTranslatedLineBreaks(contents[index], item));
     } catch (err) {
       throw new Error(
         `LLM 结构化输出解析失败: ${err instanceof Error ? err.message : String(err)}`,
@@ -204,9 +199,7 @@ export async function translateTextContents(
   );
   try {
     const translated = parseTranslationList(getResponseContent(data), contents.length);
-    return translated.map((item, index) =>
-      normalizeTranslatedLineBreaks(contents[index], item),
-    );
+    return translated.map((item, index) => normalizeTranslatedLineBreaks(contents[index], item));
   } catch (err) {
     throw new Error(`LLM 返回 JSON 格式错误: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -412,7 +405,10 @@ export function composeCopyContent(
 ): string {
   const text = articleDataList
     .map(({ userName, time, textContent }) => {
-      const header = `${userName} · ${new Date(time).toLocaleString()}`;
+      const date = new Date(time);
+      const label =
+        /^\d{4}-/.test(time) && Number.isFinite(date.getTime()) ? date.toLocaleString() : time;
+      const header = label ? `${userName} · ${label}` : userName;
       return `${header}${textContent ? '\n' : ''}${textContent}`;
     })
     .join('\n---------------\n');
@@ -426,7 +422,7 @@ export function composeCopyContent(
     }),
   );
 
-  return [textWithSuffix, screenshot, ...imageBlocks].filter(Boolean).join('\n');
+  return [escapeHtml(textWithSuffix), screenshot, ...imageBlocks].filter(Boolean).join('\n');
 }
 
 export interface DownloadVideoOptions {

@@ -51,6 +51,7 @@ export interface PlatformSettings {
 export interface PlatformConfigs {
   twitter: PlatformSettings;
   instagram: PlatformSettings;
+  bilibili: PlatformSettings;
 }
 
 export interface OptionsData {
@@ -73,6 +74,12 @@ export const DEFAULT_PLATFORM_CONFIGS: PlatformConfigs = {
     copyImages: true,
     download: false,
     getAlt: false,
+    providerId: null,
+  },
+  bilibili: {
+    translate: false,
+    copyImages: true,
+    download: false,
     providerId: null,
   },
   instagram: {
@@ -214,6 +221,10 @@ export function sanitizeOptionsData(raw: unknown): OptionsData {
     instagram: normalizePlatformSettings(
       rawPlatformConfigs.instagram,
       DEFAULT_PLATFORM_CONFIGS.instagram,
+    ),
+    bilibili: normalizePlatformSettings(
+      rawPlatformConfigs.bilibili,
+      DEFAULT_PLATFORM_CONFIGS.bilibili,
     ),
   };
 

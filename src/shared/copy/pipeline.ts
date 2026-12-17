@@ -90,9 +90,9 @@ export async function executeCopyPipeline(
             first.userName,
             new Date(first.time),
             `${adapter.platform}Screenshot`,
-            'jpg',
+            'png',
           )
-        : `${adapter.platform}Screenshot.jpg`;
+        : `${adapter.platform}Screenshot.png`;
       screenshot = await processScreenshot(base64, name, options.download);
     } catch (error) {
       throw toCopyStageError(CopyStage.Screenshot, '截图获取失败', error);

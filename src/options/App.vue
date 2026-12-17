@@ -16,6 +16,7 @@ const options = ref<OptionsData>({
   platformConfigs: {
     twitter: { ...DEFAULT_PLATFORM_CONFIGS.twitter },
     instagram: { ...DEFAULT_PLATFORM_CONFIGS.instagram },
+    bilibili: { ...DEFAULT_PLATFORM_CONFIGS.bilibili },
   },
 });
 
@@ -110,7 +111,7 @@ const exportConfig = () => {
   try {
     const manifest = chrome.runtime.getManifest();
     const exportData: ExportedOptionsData = {
-      version: manifest?.version || '0.1.7',
+      version: manifest?.version || '0.1.8',
       exportedAt: new Date().toISOString(),
       data: JSON.parse(JSON.stringify(options.value)),
     };
@@ -297,6 +298,14 @@ const handleImportFile = async (event: Event) => {
           v-model="options.platformConfigs.instagram"
           title="Instagram 默认选项"
           platform-key="instagram"
+          :providers="options.providers"
+          @change="saveOptions"
+        />
+
+        <PlatformSettingsCard
+          v-model="options.platformConfigs.bilibili"
+          title="哔哩哔哩动态默认选项"
+          platform-key="bilibili"
           :providers="options.providers"
           @change="saveOptions"
         />

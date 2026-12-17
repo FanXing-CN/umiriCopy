@@ -20,16 +20,16 @@ function getTweetWrapper(article: HTMLElement): HTMLElement | null {
 
 export function isOwnContentElement(element: Element, article: HTMLElement): boolean {
   if (element.closest('article') !== article) return false;
-  const quotedCard = element.closest('[role="link"]');
+  const quotedCard = element.closest('[role="link"]:not(a)');
   return !(quotedCard && article.contains(quotedCard));
 }
 
 export function isNewTwitterDom(article: HTMLElement): boolean {
   if (getTweetWrapper(article)) return true;
-  // 推文详情页的主推文没有 aria-labelledby 包裹层，但同样不再包含旧版 testid/time
-  return !article.querySelector(
-    'div[data-testid="User-Name"], div[data-testid="tweetText"], a > time',
-  );
+  // 新版详情页的编辑历史链接也包含 time，不能用它区分新旧版。
+  return !Array.from(
+    article.querySelectorAll('[data-testid="User-Name"], [data-testid="tweetText"]'),
+  ).some((node) => isOwnContentElement(node, article));
 }
 
 /**
@@ -61,14 +61,15 @@ export function getTweetAuthorElement(article: HTMLElement): HTMLElement | null 
 
 function findOwnStatusLink(article: HTMLElement): HTMLAnchorElement | null {
   let fallback: HTMLAnchorElement | null = null;
-  const links = Array.from(article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]'));
-  for (const link of links) {
+  let permalink: HTMLAnchorElement | null = null;
+  for (const link of article.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')) {
     if (!isOwnContentElement(link, article)) continue;
-    const href = link.getAttribute('href') || '';
-    if (/\/status\/\d+\/?$/.test(href)) return link;
-    if (!fallback && /\/status\/\d+\//.test(href)) fallback = link;
+    const path = link.pathname;
+    if (/\/status\/\d+\/history\/?$/.test(path) && link.querySelector('time')) return link;
+    if (/\/status\/\d+\/?$/.test(path)) permalink ??= link;
+    if (/\/status\/\d+\//.test(path)) fallback ??= link;
   }
-  return fallback;
+  return permalink ?? fallback;
 }
 
 function normalizeExternalLinkText(anchor: HTMLAnchorElement): string | null {
@@ -297,7 +298,9 @@ function parseTimeText(text: string): Date | null {
 }
 
 export function getTweetTime(article: HTMLElement): Date {
-  const legacyTimeElement = article.querySelector('a > time') as HTMLTimeElement | null;
+  const legacyTimeElement = Array.from(article.querySelectorAll('a > time[datetime]')).find(
+    (time) => isOwnContentElement(time, article),
+  );
   if (legacyTimeElement) {
     const datetime = legacyTimeElement.getAttribute('datetime');
     if (datetime) {

@@ -4,7 +4,7 @@ import ToggleButton from '../../shared/components/ToggleButton.vue';
 
 const props = defineProps<{
   title: string;
-  platformKey: 'twitter' | 'instagram';
+  platformKey: 'twitter' | 'instagram' | 'bilibili';
   modelValue: PlatformSettings;
   providers: ProviderConfig[];
   hasScreenshot?: boolean;
@@ -75,7 +75,7 @@ const updateSetting = <K extends keyof PlatformSettings>(key: K, value: Platform
       <div v-if="hasScreenshot" class="setting-row">
         <div class="setting-info">
           <span class="setting-label">默认截取原推文图片</span>
-          <span class="setting-desc">生成推文视觉卡片并置入剪贴板</span>
+          <span class="setting-desc">按网页原帖样式截图，多条推文将纵向拼接</span>
         </div>
         <ToggleButton
           :active="modelValue.captureScreenshot"

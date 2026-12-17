@@ -55,6 +55,13 @@ async function buildAll() {
     ...buildOptions,
   });
 
+  console.log('Building Bilibili content script...');
+
+  await build({
+    configFile: r('vite.bilibili.config.ts'),
+    ...buildOptions,
+  });
+
   console.log('Building TikTok content script...');
 
   await build({

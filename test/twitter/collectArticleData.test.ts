@@ -75,6 +75,41 @@ describe('collectArticleData with captured Twitter articles', () => {
   }
 });
 
+describe('edited X posts', () => {
+  it('reads the current edition even when the history link contains a time element', async () => {
+    const article = document.createElement('article');
+    article.innerHTML = `
+      <a href="/kaor1n_n"><img alt="@kaor1n_n"></a>
+      <a href="/kaor1n_n"><div dir="auto">前田 佳織里</div></a>
+      <a href="/kaor1n_n"><span dir="ltr">@kaor1n_n</span></a>
+      <div class="text-primary whitespace-pre-wrap" lang="ja"><span class="text-[length:inherit]">師匠も走るから師走だとおもってた〜🫨</span></div>
+      <a href="/kaor1n_n/status/2133383057579393155/history">最后编辑于 <time>10:05 · 2026年12月17日</time><span hidden>打开编辑历史记录</span></a>`;
+    await expect(collectArticleData(article, options)).resolves.toEqual({
+      userName: '前田 佳織里',
+      userScreenName: '@kaor1n_n',
+      textContent: '師匠も走るから師走だとおもってた〜🫨',
+      time: '2026-12-17T02:05:31.924Z',
+      imageDataList: [],
+    });
+  });
+
+  it('ignores unrelated links and quoted timestamps when collecting edited media', async () => {
+    const article = document.createElement('article');
+    article.innerHTML = `
+      <a href="/example"><img alt="@example"></a>
+      <a href="/example"><div dir="auto">昵称</div></a>
+      <a href="/other/status/2133187163399589993">link</a>
+      <img src="https://pbs.twimg.com/media/Photo?format=jpg&amp;name=small" alt="图片说明">
+      <div role="link"><a href="/other/status/1"><time datetime="2022-01-01"></time></a><img src="https://pbs.twimg.com/media/Other"></div>
+      <a href="/example/status/2133383057579393155/history?lang=en"><time>Edited</time></a>`;
+    const item = await collectArticleData(article, options);
+    expect(item.time).toBe('2026-12-17T02:05:31.924Z');
+    expect(item.imageDataList).toMatchObject([
+      { url: 'https://pbs.twimg.com/media/Photo?format=jpg&name=orig', alt: '图片说明' },
+    ]);
+  });
+});
+
 describe('X detail page author', () => {
   async function readDetail(name: string) {
     const article = document.createElement('article');

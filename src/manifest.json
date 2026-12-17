@@ -1,14 +1,19 @@
 {
   "manifest_version": 3,
   "name": "umiriCopy",
-  "version": "0.1.7",
-  "version_name": "0.1.7",
+  "version": "0.1.8",
+  "version_name": "0.1.8",
   "description": "一键复制推文/帖子或下载视频到剪贴板",
   "icons": {
     "32": "icons/icon32.png",
     "64": "icons/icon64.png"
   },
   "permissions": ["activeTab", "downloads", "storage"],
+  "host_permissions": [
+    "https://i0.hdslb.com/*",
+    "https://i1.hdslb.com/*",
+    "https://i2.hdslb.com/*"
+  ],
   "options_page": "options/index.html",
   "background": {
     "service_worker": "service-worker.js"
@@ -26,6 +31,15 @@
       "matches": ["https://www.instagram.com/*"],
       "js": ["content_scripts/instagramCopy.js"],
       "css": ["content_scripts/instagramCopy.css"]
+    },
+    {
+      "matches": [
+        "https://t.bilibili.com/*",
+        "https://www.bilibili.com/opus/*",
+        "https://space.bilibili.com/*"
+      ],
+      "js": ["content_scripts/bilibiliCopy.js"],
+      "css": ["content_scripts/bilibiliCopy.css"]
     },
     {
       "matches": ["https://www.tiktok.com/*"],

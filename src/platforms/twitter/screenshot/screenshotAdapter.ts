@@ -1,6 +1,19 @@
 import { waitATick } from '../../../shared/utils';
 import { captureAndMergeScreenshots } from '../../../shared/copy/screenshot';
 
+export function getTwitterScreenshotTarget(article: HTMLElement): HTMLElement {
+  const parent = article.parentElement;
+  if (
+    parent?.matches('div[data-navigation-stop], div[role="article"]') &&
+    parent.childElementCount === 1 &&
+    parent.classList.contains('px-horizontal') &&
+    parent.classList.contains('py-vertical')
+  ) {
+    return parent;
+  }
+  return article;
+}
+
 function inlineSvgUseElements(articles: HTMLElement[]): () => void {
   const replacements: Array<{ group: SVGGElement; use: SVGUseElement }> = [];
   const svgNamespace = 'http://www.w3.org/2000/svg';
@@ -39,41 +52,24 @@ function inlineSvgUseElements(articles: HTMLElement[]): () => void {
   };
 }
 
-async function addVideoPosterOverlays(articles: HTMLElement[]) {
-  const overlays: HTMLDivElement[] = [];
-  for (const article of articles)
-    for (const video of Array.from(article.querySelectorAll('video'))) {
-      video.pause();
-      video.currentTime = 0;
-      if (!video.poster || !video.parentElement) continue;
-      const parent = video.parentElement;
-      if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
-      const overlay = document.createElement('div');
-      overlay.style.cssText =
-        'position:absolute;top:0;left:0;width:100%;height:100%;display:flex;justify-content:center;align-items:center;background-color:black;z-index:1;';
-      const image = document.createElement('img');
-      image.src = video.poster;
-      image.style.cssText = 'object-fit:contain;width:100%;height:100%;';
-      overlay.appendChild(image);
-      parent.appendChild(overlay);
-      overlays.push(overlay);
-    }
-  await waitATick();
-  return async () => {
-    overlays.forEach((overlay) => overlay.remove());
-    await waitATick();
-  };
+// X 的输入文字是透明的，截图副本不会自动继承网页的 ::placeholder 样式。
+function replyPlaceholderStyle(target: HTMLElement): string {
+  const selector = '[data-composer] textarea[placeholder]';
+  const field = target.querySelector<HTMLTextAreaElement>(selector);
+  if (!field || field.value || !field.placeholder) return '';
+  const { color } = getComputedStyle(field, '::placeholder');
+  return color
+    ? `${selector}::placeholder { color: ${color}; -webkit-text-fill-color: ${color}; }`
+    : '';
 }
 
-export function captureTwitterScreenshots(articles: HTMLElement[]): Promise<string> {
-  return captureAndMergeScreenshots(articles, {
-    before: async () => {
-      const restoreSvgUseElements = inlineSvgUseElements(articles);
-      const removeOverlays = await addVideoPosterOverlays(articles);
-      return async () => {
-        await removeOverlays();
-        restoreSvgUseElements();
-      };
-    },
-  });
+export async function captureTwitterScreenshots(articles: HTMLElement[]): Promise<string> {
+  await waitATick();
+  const targets = articles.map(getTwitterScreenshotTarget);
+  const restoreIcons = inlineSvgUseElements(targets);
+  try {
+    return await captureAndMergeScreenshots(targets, replyPlaceholderStyle);
+  } finally {
+    restoreIcons();
+  }
 }

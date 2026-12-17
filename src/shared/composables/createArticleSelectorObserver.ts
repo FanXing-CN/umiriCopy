@@ -208,11 +208,19 @@ export function createArticleSelectorObserver(config: ArticleObserverConfig) {
   }
 
   function addObserver() {
-    const target = getObserverTarget();
-    if (!target) return;
-
-    const observer = new MutationObserver(() => {
+    const target = getObserverTarget() ?? document.body;
+    const observer = new MutationObserver((records) => {
       if (observerRafId !== null) return;
+      // 监听 body 时忽略选择遮罩和 SVG 蒙版自身的重绘，避免循环刷新。
+      if (
+        target === document.body &&
+        records.every(
+          ({ target: node }) =>
+            overlayHost?.contains(node) ||
+            document.getElementById(`${PLUGIN_PREFIX}-svg-mask`)?.contains(node),
+        )
+      )
+        return;
       observerRafId = requestAnimationFrame(() => {
         observerRafId = null;
         if (!isActive) return;
@@ -226,12 +234,8 @@ export function createArticleSelectorObserver(config: ArticleObserverConfig) {
   }
 
   function mountSelectorsToAllArticles() {
-    const main = document.querySelector('main');
-    if (!main) {
-      requestAnimationFrame(mountSelectorsToAllArticles);
-      return;
-    }
-
+    // 部分站点没有 main，选择器应由平台自身的观察目标驱动。
+    if (isActive) return;
     isActive = true;
     createOverlay();
     setupPositionListeners();
