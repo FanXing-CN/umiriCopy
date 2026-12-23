@@ -57,6 +57,33 @@ it('captures the padded X detail wrapper without changing the reply field', asyn
   expect(document.body.innerHTML).toBe(original);
 });
 
+it.each(['inside', 'beside'])(
+  'hides only the avatar %s the composer in the image copy',
+  async (layout) => {
+    const avatar =
+      '<img alt="@viewer" src="https://pbs.twimg.com/profile_images/123/avatar_normal.png" srcset="https://pbs.twimg.com/profile_images/123/avatar_x96.png 2x">';
+    document.body.innerHTML = `<article><div>${avatar}</div><time>12:00</time>
+    <div role="link">${avatar}</div><div>${layout === 'beside' ? avatar : ''}
+      <div data-composer>${layout === 'inside' ? avatar : ''}<textarea>draft</textarea></div>
+    </div></article>`;
+    const article = document.querySelector('article')!;
+    const original = article.innerHTML;
+    vi.mocked(toPng).mockResolvedValueOnce('data:image/png;base64,AA==');
+    await captureTwitterScreenshots([article]);
+    const css = vi.mocked(toPng).mock.lastCall![1]?.fontEmbedCSS ?? '';
+    expect(css).toContain('visibility: hidden !important');
+    const copy = article.cloneNode(true) as HTMLElement;
+    const images = copy.querySelectorAll('img');
+    for (const image of images) {
+      image.src = 'data:image/png;base64,AA==';
+      image.removeAttribute('srcset');
+    }
+    const selector = css.split('\n').at(-1)!.split('{')[0].trim();
+    expect([...images].map((image) => image.matches(selector))).toEqual([false, false, true]);
+    expect(article.innerHTML).toBe(original);
+  },
+);
+
 it('does not capture siblings or replace a reply draft', async () => {
   document.body.innerHTML = `<div data-navigation-stop class="px-horizontal py-vertical">
     <article><div data-composer><textarea placeholder="Reply">draft</textarea></div></article>

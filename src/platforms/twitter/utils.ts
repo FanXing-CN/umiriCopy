@@ -77,7 +77,25 @@ function normalizeExternalLinkText(anchor: HTMLAnchorElement): string | null {
   if (!href || href.startsWith('/') || href.startsWith('#')) return null;
 
   const absoluteHref = /^https?:\/\//i.test(href) ? href : anchor.href;
-  return /^https?:\/\//i.test(absoluteHref) ? absoluteHref : null;
+  if (!/^https?:\/\//i.test(absoluteHref)) return null;
+  if (anchor.hostname !== 't.co') return absoluteHref;
+
+  // 旧版 X 将协议和网址末尾藏在独立的 span 中，最后一个省略号仅用于展示。
+  let text = anchor.textContent?.trim() ?? '';
+  const marker = anchor.lastElementChild;
+  if (
+    marker?.textContent === '…' &&
+    marker.previousElementSibling?.matches('[aria-hidden="true"]') &&
+    marker.previousElementSibling !== anchor.firstElementChild
+  ) {
+    text = text.replace(/…$/, '');
+  }
+  for (const value of [anchor.dataset.expandedUrl, anchor.dataset.fullUrl, anchor.title, text]) {
+    const url = value?.trim();
+    if (!url || !/^https?:\/\/\S+$/i.test(url) || /…|\.\.\.$/.test(url)) continue;
+    if (URL.canParse(url) && new URL(url).hostname !== 't.co') return url;
+  }
+  return absoluteHref;
 }
 
 function extractNodeText(node: Node): string {

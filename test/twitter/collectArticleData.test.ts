@@ -143,7 +143,31 @@ describe('X detail page author', () => {
 });
 
 describe('extractTweetTextContent links', () => {
-  it('uses full href for nested external links', () => {
+  it('collects all three full links from sma_now/status/2135588363982012593', async () => {
+    const article = document.createElement('article');
+    article.innerHTML = `<a href="/sma_now"><img alt="@sma_now"></a>
+      <div class="text-primary whitespace-pre-wrap"><span class="text-[length:inherit]">📀</span><a href="https://t.co/vxDt0lXXhf" title="https://kusunokitomori.lnk.to/silverlining">kusunokitomori.lnk.to/silverlining</a><br><a href="https://t.co/hlgBtGtpY5" title="https://www.kusunokitomori.com/info/archive/?id=589591">kusunokitomori.com/info/archive/?…</a><br><a href="https://t.co/LDQ9G8Ngc1" title="https://www.sma.co.jp/s/sma/news/detail/115935?ima=0000#/">sma.co.jp/s/sma/news/det…</a></div>
+      <a href="/sma_now/status/2135588363982012593">12:08</a>`;
+    const item = await collectArticleData(article, { copyImages: false });
+    expect(item.textContent).toBe(
+      [
+        '📀https://kusunokitomori.lnk.to/silverlining',
+        'https://www.kusunokitomori.com/info/archive/?id=589591',
+        'https://www.sma.co.jp/s/sma/news/detail/115935?ima=0000#/',
+      ].join('\n'),
+    );
+  });
+
+  it('ignores incomplete URLs and leaves direct external links unchanged', () => {
+    const element = document.createElement('div');
+    element.innerHTML =
+      '<a href="https://t.co/abc" data-expanded-url="https://example.org/…" data-full-url="https://example.org/?x=1&amp;y=2">example.org/…</a> <a href="https://example.com/ok" title="https://other.example/">link</a>';
+    expect(extractTweetTextContent(element)).toBe(
+      'https://example.org/?x=1&y=2 https://example.com/ok',
+    );
+  });
+
+  it('keeps the working short link when only truncated text is available', () => {
     const element = document.createElement('div');
     element.innerHTML =
       '<span>详情请见→<a href="https://t.co/abc123"><span>lovelive-anime.jp/news/01_6920.h...</span></a></span>';
