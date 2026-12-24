@@ -16,24 +16,19 @@ function setImageQuality(url: string, quality: string): string {
 
 function getNewDomMediaImages(article: HTMLElement): HTMLImageElement[] {
   const attachments = getTweetPart(article, '-attachments') ?? article;
+  // 混合轮播中照片和视频共享祖先，只排除播放器内的图片和实际视频封面。
+  const posters = new Set(
+    Array.from(attachments.querySelectorAll<HTMLVideoElement>('video[poster]'))
+      .filter((video) => isOwnContentElement(video, article))
+      .map((video) => video.poster.split('?')[0]),
+  );
   return Array.from(attachments.querySelectorAll('img')).filter((img) => {
-    // 排除引用推文中的图片/头像
     if (!isOwnContentElement(img, article)) return false;
-
-    const src = img.currentSrc || img.src || '';
-    if (!/pbs\.twimg\.com\/media\//.test(src)) return false;
-
-    // 排除视频缩略图（与 video 处于同一媒体容器中）
-    let parent = img.parentElement;
-    while (parent && parent !== article) {
-      const hasOwnVideo = Array.from(parent.querySelectorAll('video')).some((video) =>
-        isOwnContentElement(video, article),
-      );
-      if (hasOwnVideo) return false;
-      parent = parent.parentElement;
+    if (img.closest('video, [data-testid="videoPlayer"], [data-testid="videoComponent"]')) {
+      return false;
     }
-
-    return true;
+    const src = img.currentSrc || img.src;
+    return /^https?:\/\/pbs\.twimg\.com\/media\//.test(src) && !posters.has(src.split('?')[0]);
   });
 }
 

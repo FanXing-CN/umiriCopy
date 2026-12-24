@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+/// <reference types="node" />
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -73,6 +74,47 @@ describe('collectArticleData with captured Twitter articles', () => {
       await expect(collectArticleData(article!, options)).resolves.toEqual(testCase.articleData);
     });
   }
+});
+
+describe('mixed media on new X pages', () => {
+  it('keeps all three photos from aoki__hina/status/2136067952315388121 when the video loads', async () => {
+    const article = document.createElement('article');
+    const status = '/aoki__hina/status/2136067952315388121';
+    const photos = ['HaTWdXebMAAyMug', 'HaTWdXobQAAJIdB', 'HaTWdXhaEAAVbIq'];
+    const poster =
+      'https://pbs.twimg.com/amplify_video_thumb/2136067923362164736/img/XNlkTSE2lJHpFd1-';
+    const slides = photos.map(
+      (id, index) => `
+      <div><div><img src="https://pbs.twimg.com/media/${id}?format=jpg&amp;name=large" alt="图像"></div>
+        <a href="${status}/photo/${index + 1}">查看媒体</a></div>`,
+    );
+    article.innerHTML = `
+      <a href="/aoki__hina"><img alt="@aoki__hina"></a>
+      <div>${slides.join('')}<div><video poster="${poster}"></video><img src="${poster}"></div></div>
+      <div role="link"><article><img src="https://pbs.twimg.com/media/HaTDXCsagAE4alV"></article></div>
+      <a href="${status}">发布时间</a>`;
+
+    const { imageDataList } = await collectArticleData(article, options);
+    expect(imageDataList.map(({ url }) => url)).toEqual(
+      photos.map((id) => `https://pbs.twimg.com/media/${id}?format=jpg&name=orig`),
+    );
+  });
+
+  it('skips video posters in different sizes without discarding the following photo', async () => {
+    const article = document.createElement('article');
+    article.innerHTML = `
+      <a href="/example/status/2136067952315388121">发布时间</a>
+      <div>
+        <video poster="https://pbs.twimg.com/media/Cover?name=large"></video>
+        <img src="https://pbs.twimg.com/media/Cover?name=small">
+        <div data-testid="videoPlayer"><img src="https://pbs.twimg.com/media/Preview"></div>
+        <img src="https://pbs.twimg.com/media/Photo?name=small" alt="照片说明">
+      </div>`;
+    const { imageDataList } = await collectArticleData(article, options);
+    expect(imageDataList).toMatchObject([
+      { url: 'https://pbs.twimg.com/media/Photo?name=orig', alt: '照片说明' },
+    ]);
+  });
 });
 
 describe('edited X posts', () => {
